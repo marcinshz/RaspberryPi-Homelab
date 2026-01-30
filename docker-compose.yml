@@ -1,0 +1,83 @@
+# Intended for private VPN / LAN usage only
+services:
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer
+    restart: unless-stopped
+    ports:
+      - "9000:9000" # HTTP
+      - "9443:9443" # HTTPS
+    volumes:
+	# Mounting docker.sock gives container full control over host
+	# Do NOT expose Portainer to public networks
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./portainer/data:/data
+
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    ports:
+      - "8096:8096"
+    restart: unless-stopped
+    volumes:
+      - ./jellyfin/config:/config
+      - ./jellyfin/cache:/cache
+      - ${JELLYFIN_MEDIA_VOLUME}
+    environment:
+      - PUID=1000
+      - PGID=1000
+
+  pihole:
+    container_name: pihole
+    image: pihole/pihole:latest
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "80:80/tcp"
+      - "443:443/tcp"
+    environment:
+      TZ: 'Europe/Warsaw'
+      FTLCONF_webserver_api_password: "${PIHOLE_FTLCONF_WEBSERVER_API_PASSWORD}"
+      FTLCONF_dns_listeningMode: 'ALL'
+    # Volumes store your data between container upgrades
+    volumes:
+      # For persisting Pi-hole's databases and common configuration file
+      - './etc-pihole:/etc/pihole'
+    restart: unless-stopped
+
+  db:
+    image: mariadb:10.6
+    container_name: nextcloud-db
+    restart: always
+    command: --transaction-isolation=READ-COMMITTED --log-bin=binlog --binlog-format=ROW
+    environment:
+      - MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      - MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      - MYSQL_DATABASE: ${MYSQL_DATABASE}
+      - MYSQL_USER: ${MYSQL_USER}
+    volumes:
+      - "${NEXTCLOUD_VOLUME}/db:/var/lib/mysql"
+    networks:
+      - nextcloud-network
+
+  nextcloud:
+    image: nextcloud:apache
+    container_name: nextcloud-app
+    restart: always
+    networks:
+      - nextcloud-network
+    ports:
+      - "${NEXTCLOUD_PORT_BINDING}"
+    user: "1000:1000"
+    environment:
+      - MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      - MYSQL_DATABASE: ${MYSQL_DATABASE}
+      - MYSQL_USER: ${MYSQL_USER}
+      - MYSQL_HOST: db
+    volumes:
+      - "${NEXTCLOUD_VOLUME}:/var/www/html"
+    depends_on:
+      - db
+networks:
+  nextcloud-network:
+    driver: bridge
